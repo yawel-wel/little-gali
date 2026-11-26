@@ -22,6 +22,8 @@ import { useRouter } from "next/navigation";
 import { useLanguage } from "@/lib/LanguageContext";
 import Button from "@mui/material/Button";
 import { trackInitiateCheckout } from "@/lib/meta-pixel-events";
+import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
+import { TermsConsentCheckbox } from "@/components/terms-consent-checkbox";
 import { CartItemGeneratedAvatars } from "@/components/cart-item-generated-avatars";
 import { FramedArtFrameMockup } from "@/components/framed-art-frame-mockup";
 import { QuantityControls } from "@/components/quantity-controls";
@@ -92,6 +94,8 @@ export function CartDrawer() {
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [isResettingCart, setIsResettingCart] = useState(false);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [showTermsError, setShowTermsError] = useState(false);
   const router = useRouter();
 
   const handleRemoveClick = (lineId: string) => {
@@ -160,8 +164,27 @@ export function CartDrawer() {
     setItemToRemove(null);
   };
 
+  const handleAcceptedTermsChange = (checked: boolean) => {
+    setAcceptedTerms(checked);
+    if (checked) {
+      track(ANALYTICS_EVENTS.CHECKOUT_TERMS_ACCEPTED, {
+        source: "cart_drawer",
+        after_error: showTermsError,
+      });
+      setShowTermsError(false);
+    }
+  };
+
   const handleCheckout = async () => {
     if (!cart?.id) {
+      return;
+    }
+
+    if (!acceptedTerms) {
+      setShowTermsError(true);
+      track(ANALYTICS_EVENTS.CHECKOUT_TERMS_NOT_ACCEPTED, {
+        source: "cart_drawer",
+      });
       return;
     }
 
@@ -499,6 +522,15 @@ export function CartDrawer() {
                   {cart.totalAmount ? parseFloat(cart.totalAmount).toFixed(0) : "0"}{" "}
                   ₪
                 </span>
+              </div>
+              <div className="mb-3">
+                <TermsConsentCheckbox
+                  id="acceptTermsDrawer"
+                  checked={acceptedTerms}
+                  onChange={handleAcceptedTermsChange}
+                  showError={showTermsError}
+                  disabled={isCheckingOut}
+                />
               </div>
               <Button
                 variant="contained"

@@ -24,6 +24,7 @@ import { Fragment, useState, useEffect, useRef, useCallback } from "react";
 import { useLanguage } from "@/lib/LanguageContext";
 import Button from "@mui/material/Button";
 import { trackInitiateCheckout } from "@/lib/meta-pixel-events";
+import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
 import { CartItemGeneratedAvatars } from "@/components/cart-item-generated-avatars";
 import { CartItemImagesDialog } from "@/components/cart-item-images-dialog";
 import { CartSuggestProducts } from "@/components/cart-suggest-products";
@@ -140,6 +141,8 @@ export default function CartPage() {
   const [isResettingCart, setIsResettingCart] = useState(false);
   const [addGiftMessage, setAddGiftMessage] = useState(false);
   const [giftMessage, setGiftMessage] = useState("");
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [showTermsError, setShowTermsError] = useState(false);
   const giftHydratedRef = useRef(false);
   const giftTouchedRef = useRef(false);
   const giftMessageRef = useRef("");
@@ -348,8 +351,27 @@ export default function CartPage() {
 
   // Edit functionality removed: books can only be created via normal flow and not edited from cart
 
+  const handleAcceptedTermsChange = (checked: boolean) => {
+    setAcceptedTerms(checked);
+    if (checked) {
+      track(ANALYTICS_EVENTS.CHECKOUT_TERMS_ACCEPTED, {
+        source: "cart_page",
+        after_error: showTermsError,
+      });
+      setShowTermsError(false);
+    }
+  };
+
   const handleCheckout = async () => {
     if (!cart?.id) return;
+
+    if (!acceptedTerms) {
+      setShowTermsError(true);
+      track(ANALYTICS_EVENTS.CHECKOUT_TERMS_NOT_ACCEPTED, {
+        source: "cart_page",
+      });
+      return;
+    }
 
     setIsCheckingOut(true);
 
@@ -688,6 +710,10 @@ export default function CartPage() {
                         onGiftMessageBlur={handleGiftMessageBlur}
                         onCheckout={() => void handleCheckout()}
                         giftCheckboxId="addGiftMessage"
+                        acceptedTerms={acceptedTerms}
+                        onAcceptedTermsChange={handleAcceptedTermsChange}
+                        showTermsError={showTermsError}
+                        termsCheckboxId="acceptTerms"
                       />
                     </div>
                   </div>
@@ -706,6 +732,10 @@ export default function CartPage() {
                       onGiftMessageBlur={handleGiftMessageBlur}
                       onCheckout={() => void handleCheckout()}
                       giftCheckboxId="addGiftMessageMobile"
+                      acceptedTerms={acceptedTerms}
+                      onAcceptedTermsChange={handleAcceptedTermsChange}
+                      showTermsError={showTermsError}
+                      termsCheckboxId="acceptTermsMobile"
                     />
                   </div>
                 </div>

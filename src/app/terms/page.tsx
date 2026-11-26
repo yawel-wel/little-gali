@@ -81,6 +81,7 @@ function TermsPageContent() {
                   paragraphs={[
                     t("terms.useOfSite.p1"),
                     t("terms.useOfSite.p2"),
+                    t("terms.useOfSite.ageRestriction"),
                     t("terms.useOfSite.p3"),
                   ]}
                 />
@@ -217,6 +218,7 @@ function TermsPageContent() {
                       support@littlegali.com
                     </a>
                   </p>
+                  <p className="mt-2">📍 {t("terms.contact.address")}</p>
                 </div>
               </div>
             </div>

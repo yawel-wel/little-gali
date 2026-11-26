@@ -1,10 +1,10 @@
 "use client";
 
 import Button from "@mui/material/Button";
-import Checkbox from "@mui/material/Checkbox";
 import TextField from "@mui/material/TextField";
 import { Clock, Gift, Loader2 } from "lucide-react";
 import { useLanguage } from "@/lib/LanguageContext";
+import { TermsConsentCheckbox } from "@/components/terms-consent-checkbox";
 
 type CartOrderSummaryProps = {
   totalQuantity: number;
@@ -18,6 +18,10 @@ type CartOrderSummaryProps = {
   onGiftMessageBlur: () => void;
   onCheckout: () => void;
   giftCheckboxId?: string;
+  acceptedTerms: boolean;
+  onAcceptedTermsChange: (checked: boolean) => void;
+  showTermsError: boolean;
+  termsCheckboxId?: string;
 };
 
 export function CartOrderSummary({
@@ -32,7 +36,12 @@ export function CartOrderSummary({
   onGiftMessageBlur,
   onCheckout,
   giftCheckboxId = "addGiftMessage",
+  acceptedTerms,
+  onAcceptedTermsChange,
+  showTermsError,
+  termsCheckboxId = "acceptTerms",
 }: CartOrderSummaryProps) {
+  const giftMessageFieldId = `${giftCheckboxId}-field`;
   const { t, locale } = useLanguage();
   const isHe = locale === "he";
   const totalDisplay = totalAmount
@@ -115,38 +124,29 @@ export function CartOrderSummary({
         </div>
 
         <div className="pt-4 border-t border-gray-200">
-          <div
-            className="flex items-center gap-2"
-            dir={isHe ? "rtl" : "ltr"}
-          >
-            <Checkbox
+          <div dir={isHe ? "rtl" : "ltr"}>
+            <button
+              type="button"
               id={giftCheckboxId}
-              size="small"
-              checked={addGiftMessage}
-              onChange={(e) => onGiftMessageCheckboxChange(e.target.checked)}
+              onClick={() => onGiftMessageCheckboxChange(!addGiftMessage)}
               disabled={isCheckingOut}
-              sx={{
-                padding: 0,
-                color: "#693430",
-                "&.Mui-checked": { color: "#693430" },
-                "&:hover": { backgroundColor: "rgba(0, 0, 0, 0.04)" },
-              }}
-            />
-            <Gift
-              className="h-4 w-4 shrink-0 text-accent-burgundy"
-              strokeWidth={1.75}
-              aria-hidden
-            />
-            <label
-              htmlFor={giftCheckboxId}
-              className="text-sm text-dark-gray font-body cursor-pointer"
+              aria-expanded={addGiftMessage}
+              aria-controls={giftMessageFieldId}
+              className="flex items-center gap-2 text-sm font-body text-accent-burgundy cursor-pointer hover:underline disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {t("cart.addGiftMessage")}
-            </label>
+              <Gift
+                className="h-4 w-4 shrink-0 text-accent-burgundy"
+                strokeWidth={1.75}
+                aria-hidden
+              />
+              {addGiftMessage
+                ? t("cart.removeGiftMessage")
+                : t("cart.addGiftMessage")}
+            </button>
           </div>
 
           {addGiftMessage && (
-            <div className="mt-3">
+            <div className="mt-3" id={giftMessageFieldId}>
               <TextField
                 multiline
                 rows={3}
@@ -181,7 +181,17 @@ export function CartOrderSummary({
         </div>
       </div>
 
-      <div className="mt-6">
+      <div className="mt-4 pt-4 border-t border-gray-200">
+        <TermsConsentCheckbox
+          id={termsCheckboxId}
+          checked={acceptedTerms}
+          onChange={onAcceptedTermsChange}
+          showError={showTermsError}
+          disabled={isCheckingOut}
+        />
+      </div>
+
+      <div className="mt-4">
         <Button
           variant="contained"
           onClick={onCheckout}

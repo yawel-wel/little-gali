@@ -174,6 +174,10 @@ const hebrewTranslations = {
   "cart.shareConsent": "אפשר לשתף את הספרון שלי בעמוד של ליטל גלי כהשראה",
   "cart.shareConsentNote": "בלי שמות או פרטים מזהים",
   "cart.addGiftMessage": "הוסף ברכה למתנה",
+  "cart.removeGiftMessage": "הסר ברכה",
+  "cart.termsConsent.prefix": "קראתי ואני מסכים/ה ל",
+  "cart.termsConsent.link": "תנאי השימוש",
+  "cart.termsConsent.error": "יש לאשר את תנאי השימוש כדי להמשיך",
   "cart.giftMessagePlaceholder": "הכניסו את הברכה שלכם (עד 200 אותיות)",
   "cart.readyMessage": "הודעה תשלח כשהספרון מוכן בשביל תיאום משלוח",
   "cart.checkoutProgress": "מעבר לתשלום...",
@@ -220,6 +224,7 @@ const hebrewTranslations = {
   "terms.useOfSite.p1":
     "האתר מאפשר הזמנת מוצרים מותאמים אישית המבוססים על תמונות שהמשתמש מעלה, לרבות ספרוני בד לתינוקות, איורים מודפסים ותמונות ממוסגרות.",
   "terms.useOfSite.p2": "השימוש באתר מותר למטרות אישיות ופרטיות בלבד.",
+  "terms.useOfSite.ageRestriction": "השימוש באתר וביצוע הזמנות מותרים לבני 18 ומעלה בלבד.",
   "terms.useOfSite.p3":
     "חל איסור להשתמש באתר למטרות מסחריות ללא אישור מראש, להעלות תוכן פוגעני, בלתי חוקי או תמונות שאינן בבעלות המשתמש.",
   "terms.userResponsibility.title": "אחריות המשתמש",
@@ -304,6 +309,7 @@ const hebrewTranslations = {
     "לשאלות, הבהרות או פניות בנושא תנאי השירות ניתן ליצור קשר באמצעות עמוד",
   "terms.contact.link": "צרו קשר",
   "terms.contact.p2": "באתר או בדוא״ל:",
+  "terms.contact.address": "כתובת העסק: קוסובסקי 8, תל אביב",
 
   // Privacy Policy
   "privacy.title": "מדיניות פרטיות",
@@ -1515,6 +1521,10 @@ const englishTranslations = {
   "cart.shareConsent": "You can share my book on Little Gali's page as inspiration",
   "cart.shareConsentNote": "Without names or identifying details",
   "cart.addGiftMessage": "Add a gift message",
+  "cart.removeGiftMessage": "Remove gift message",
+  "cart.termsConsent.prefix": "I have read and agree to the ",
+  "cart.termsConsent.link": "Terms of Service",
+  "cart.termsConsent.error": "Please accept the Terms of Service to continue",
   "cart.giftMessagePlaceholder": "Enter your message (up to 200 characters)",
   "cart.readyMessage":
     "A message will be sent when the book is ready for pickup coordination",
@@ -1562,6 +1572,7 @@ const englishTranslations = {
   "terms.useOfSite.p1":
     "The website allows you to order personalized products based on images you upload, including fabric baby books, printed illustrations, and framed pictures.",
   "terms.useOfSite.p2": "Use of the website is permitted for personal and private purposes only.",
+  "terms.useOfSite.ageRestriction": "Use of the website and placing orders are permitted only for persons aged 18 and over.",
   "terms.useOfSite.p3":
     "You may not use the website for commercial purposes without prior approval, upload offensive or illegal content, or upload images you do not own.",
   "terms.userResponsibility.title": "User Responsibility",
@@ -1648,6 +1659,7 @@ const englishTranslations = {
     "For questions, clarifications, or inquiries about these terms of service, please contact us via the",
   "terms.contact.link": "Contact Us",
   "terms.contact.p2": "page on the website or by email:",
+  "terms.contact.address": "Business address: 8 Kosovsky St., Tel Aviv",
 
   // Privacy Policy
   "privacy.title": "Privacy Policy",

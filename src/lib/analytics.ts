@@ -37,6 +37,9 @@ export const ANALYTICS_EVENTS = {
   // Home page
   HOME_REVIEWS_VIEWED: "home_reviews_viewed",
   HOME_REVIEW_EXPANDED: "home_review_expanded",
+  // Checkout (terms-of-service consent above the checkout button)
+  CHECKOUT_TERMS_NOT_ACCEPTED: "checkout_terms_not_accepted",
+  CHECKOUT_TERMS_ACCEPTED: "checkout_terms_accepted",
   // General
   PURCHASE_COMPLETED: "purchase_completed",
   CART_ABANDONED: "cart_abandoned",
@@ -55,6 +58,9 @@ export type PreviewLimitType =
 export type BookletSide = "bw" | "color";
 
 export type BookUpsellProduct = "blanket" | "framed_art";
+
+/** Where the customer clicked "continue to checkout". */
+export type CheckoutSource = "cart_page" | "cart_drawer";
 
 /** Where the crop editor was opened from. */
 export type CropFlow = "upload_crop" | "upload_re_edit" | "replace";
@@ -102,6 +108,10 @@ export type EventProperties = {
   };
   home_reviews_viewed: { review_count: number; highlight_count: number };
   home_review_expanded: { has_photo: boolean };
+  /** Clicked checkout without ticking the terms checkbox (checkout blocked). */
+  checkout_terms_not_accepted: { source: CheckoutSource };
+  /** Ticked the terms checkbox; after_error = they had already been blocked. */
+  checkout_terms_accepted: { source: CheckoutSource; after_error: boolean };
   purchase_completed: { product_type: ProductType; amount: number };
   cart_abandoned: Record<string, never>;
 };
