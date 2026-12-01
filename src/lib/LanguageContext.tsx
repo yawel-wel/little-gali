@@ -1235,6 +1235,17 @@ const hebrewTranslations = {
   "upload.previousSessions.status.pickStyle": "שלב צבעוני",
   "upload.previousSessions.status.readyToOrder": "מוכן להזמנה",
   "upload.previousSessions.status.inCart": "בעגלה",
+  "loginForPreview.title": "רוצים לראות איך הספר ייראה?",
+  "loginForPreview.body":
+    "כדי ליצור תצוגה מקדימה של האיורים צריך להתחבר או להירשם. בלי סיסמה – נשלח לכם קוד למייל.",
+  "loginForPreview.photosKept": "התמונות שהעליתם יחכו לכם כאן אחרי ההתחברות.",
+  "loginForPreview.loginButton": "התחברות / הרשמה לתצוגה מקדימה",
+  "loginForPreview.withoutPreviewButton": "להזמין בלי תצוגה מקדימה",
+  "loginForPreview.redirecting": "מעבירים להתחברות...",
+  "loginForPreview.loginNotCompleted":
+    "ההתחברות לא הושלמה. אפשר לנסות שוב או להזמין בלי תצוגה מקדימה.",
+  "loginForPreview.photosNotRestored":
+    "התחברתם בהצלחה, אבל לא הצלחנו לשחזר את התמונות. נא להעלות אותן שוב.",
   "upload.continueWithoutPreview": "הוסף לעגלה ללא תצוגה מקדימה",
   "upload.withoutPreviewReassurance":
     "תוכלו ליצור איתנו קשר אם תרצו לראות את התוצאה אחרי התשלום",
@@ -2590,6 +2601,17 @@ const englishTranslations = {
   "upload.previousSessions.status.pickStyle": "Pick a style",
   "upload.previousSessions.status.readyToOrder": "Ready to order",
   "upload.previousSessions.status.inCart": "In your cart",
+  "loginForPreview.title": "Want to see how your book will look?",
+  "loginForPreview.body":
+    "To create a preview of your illustrations, please log in or sign up. No password needed – we'll email you a code.",
+  "loginForPreview.photosKept": "Your photos will be waiting here after you log in.",
+  "loginForPreview.loginButton": "Log in / sign up to see a preview",
+  "loginForPreview.withoutPreviewButton": "Order without a preview",
+  "loginForPreview.redirecting": "Taking you to login...",
+  "loginForPreview.loginNotCompleted":
+    "Login wasn't completed. You can try again or order without a preview.",
+  "loginForPreview.photosNotRestored":
+    "You're logged in, but we couldn't bring back your photos. Please upload them again.",
   "upload.continueWithoutPreview": "Continue without preview",
   "upload.withoutPreviewReassurance": "We'll make sure your photos look amazing",
   "upload.startingPreview": "Preparing your preview...",

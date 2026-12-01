@@ -11,7 +11,8 @@ export type ErrorArea =
   | "suggest_crop"
   | "shopify_webhook"
   | "email"
-  | "loox";
+  | "loox"
+  | "account";
 
 type ErrorDetails = Record<string, string | number | boolean | null | undefined>;
 

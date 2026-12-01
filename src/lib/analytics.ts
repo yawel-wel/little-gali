@@ -40,6 +40,13 @@ export const ANALYTICS_EVENTS = {
   // Checkout (terms-of-service consent above the checkout button)
   CHECKOUT_TERMS_NOT_ACCEPTED: "checkout_terms_not_accepted",
   CHECKOUT_TERMS_ACCEPTED: "checkout_terms_accepted",
+  // Login before preview (NEXT_PUBLIC_LOGIN_FOR_PREVIEW)
+  LOGIN_FOR_PREVIEW_SHOWN: "login_for_preview_shown",
+  LOGIN_FOR_PREVIEW_LOGIN_CLICKED: "login_for_preview_login_clicked",
+  LOGIN_FOR_PREVIEW_WITHOUT_PREVIEW_CLICKED:
+    "login_for_preview_without_preview_clicked",
+  LOGIN_FOR_PREVIEW_DISMISSED: "login_for_preview_dismissed",
+  CUSTOMER_LOGIN_RETURNED: "customer_login_returned",
   // General
   PURCHASE_COMPLETED: "purchase_completed",
   CART_ABANDONED: "cart_abandoned",
@@ -61,6 +68,15 @@ export type BookUpsellProduct = "blanket" | "framed_art";
 
 /** Where the customer clicked "continue to checkout". */
 export type CheckoutSource = "cart_page" | "cart_drawer";
+
+/** Why the login-for-preview modal opened. */
+export type LoginForPreviewTrigger =
+  | "continue_click"
+  | "login_required_response"
+  | "login_not_completed";
+
+/** How the Shopify login came back to the upload page. */
+export type CustomerLoginResult = "success" | "cancelled" | "failed" | "unavailable";
 
 /** Where the crop editor was opened from. */
 export type CropFlow = "upload_crop" | "upload_re_edit" | "replace";
@@ -112,6 +128,16 @@ export type EventProperties = {
   checkout_terms_not_accepted: { source: CheckoutSource };
   /** Ticked the terms checkbox; after_error = they had already been blocked. */
   checkout_terms_accepted: { source: CheckoutSource; after_error: boolean };
+  login_for_preview_shown: { book_flow: string; trigger: LoginForPreviewTrigger };
+  login_for_preview_login_clicked: { book_flow: string; photos_saved: boolean };
+  login_for_preview_without_preview_clicked: { book_flow: string };
+  login_for_preview_dismissed: { book_flow: string };
+  /** Back on the upload page from Shopify login; photos_restored = draft found. */
+  customer_login_returned: {
+    result: CustomerLoginResult;
+    book_flow: string;
+    photos_restored: boolean;
+  };
   purchase_completed: { product_type: ProductType; amount: number };
   cart_abandoned: Record<string, never>;
 };

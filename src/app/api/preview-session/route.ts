@@ -55,6 +55,8 @@ import {
   captureMixpanelDistinctIdOnSession,
 } from "@/lib/analytics-context";
 import { trackServerError } from "@/lib/analytics-server";
+import { isLoginForPreviewEnabled } from "@/lib/feature-flags";
+import { getCustomerSession } from "@/lib/customer-account/session";
 
 export { PREVIEW_RATE_LIMIT_ERROR_CODE } from "@/lib/preview-session/constants";
 
@@ -252,6 +254,11 @@ async function respondWithSession(session: PreviewSession): Promise<NextResponse
 export async function POST(request: NextRequest) {
   if (!isPreviewEnabled()) {
     return NextResponse.json({ error: "Preview is disabled" }, { status: 403 });
+  }
+
+  // Previews (paid Gemini generation) need a logged-in customer when the flag is on.
+  if (isLoginForPreviewEnabled() && !(await getCustomerSession())) {
+    return NextResponse.json({ error: "login_required" }, { status: 401 });
   }
 
   try {

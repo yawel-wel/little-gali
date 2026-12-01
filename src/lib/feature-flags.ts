@@ -36,3 +36,14 @@ export function isHomeReviewsMarqueeEnabled(): boolean {
 export function isHomeReviewsMixedEnabled(): boolean {
   return process.env.NEXT_PUBLIC_HOME_REVIEWS_MIXED !== "false";
 }
+
+/**
+ * Customers must log in with their Shopify customer account before we generate
+ * a book preview (paid Gemini calls). Logged-out customers can still order
+ * without a preview. Off by default; set NEXT_PUBLIC_LOGIN_FOR_PREVIEW=true to
+ * turn on (needs the SHOPIFY_CUSTOMER_ACCOUNT_* env vars, see
+ * src/lib/customer-account/config.ts).
+ */
+export function isLoginForPreviewEnabled(): boolean {
+  return process.env.NEXT_PUBLIC_LOGIN_FOR_PREVIEW === "true";
+}

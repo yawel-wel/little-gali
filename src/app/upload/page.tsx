@@ -30,8 +30,16 @@ import {
 import { compressImage, prepareImageForCrop, cn } from "@/lib/utils";
 import {
   isAiPreviewEnabled,
+  isLoginForPreviewEnabled,
   isPreviewSingleColorStyleEnabled,
 } from "@/lib/feature-flags";
+import { LoginForPreviewModal } from "@/components/login-for-preview-modal";
+import { useCustomerSession } from "@/lib/customer-account/use-customer-session";
+import {
+  saveUploadDraft,
+  takeUploadDraft,
+} from "@/lib/customer-account/upload-draft-storage";
+import { reportError } from "@/lib/report-error";
 import { getDefaultColorStyle } from "@/lib/preview-session/color-by-style";
 import { useLanguage } from "@/lib/LanguageContext";
 import { getOrCreateLgSessionId, persistLgSessionId } from "@/lib/session-id";
@@ -61,7 +69,13 @@ import {
   type UploadPreviewBlockedCode,
 } from "@/lib/preview-session/upload-preview-blocked-storage";
 import Button from "@mui/material/Button";
-import { track, ANALYTICS_EVENTS, withAnalyticsHeaders } from "@/lib/analytics";
+import {
+  track,
+  ANALYTICS_EVENTS,
+  withAnalyticsHeaders,
+  type CustomerLoginResult,
+  type LoginForPreviewTrigger,
+} from "@/lib/analytics";
 import { markAddingToCart } from "@/lib/cart-add-pending";
 import { Suspense } from "react";
 
@@ -638,9 +652,29 @@ function UploadPageContent() {
   );
 
   const previewEnabled = isAiPreviewEnabled();
+  const loginForPreviewEnabled = previewEnabled && isLoginForPreviewEnabled();
+  const customerSession = useCustomerSession(loginForPreviewEnabled);
+  const [showLoginModal, setShowLoginModal] = useState(false);
+  const [loginModalNotice, setLoginModalNotice] = useState<string | undefined>();
+  const [isRedirectingToLogin, setIsRedirectingToLogin] = useState(false);
+  /** Customer picked "order without a preview" in the login modal. */
+  const [chosenWithoutPreview, setChosenWithoutPreview] = useState(false);
+  const [autoContinueAfterLogin, setAutoContinueAfterLogin] = useState(false);
+  const loginReturnHandledRef = useRef(false);
+
   const showWithoutPreviewCartPath =
+    chosenWithoutPreview ||
     previewBlockedCode === "preview_rate_limit" ||
     previewBlockedCode === "generation_rate_limit";
+
+  const openLoginModal = (trigger: LoginForPreviewTrigger, notice?: string) => {
+    setLoginModalNotice(notice);
+    setShowLoginModal(true);
+    track(ANALYTICS_EVENTS.LOGIN_FOR_PREVIEW_SHOWN, {
+      book_flow: bookFlow ?? "unknown",
+      trigger,
+    });
+  };
 
   const previewRateLimitMessage = useMemo(
     () =>
@@ -807,6 +841,18 @@ function UploadPageContent() {
       return;
     }
 
+    if (loginForPreviewEnabled) {
+      submitLockRef.current = true;
+      setIsSubmitting(true);
+      const loggedIn = await customerSession.ensureKnown();
+      submitLockRef.current = false;
+      setIsSubmitting(false);
+      if (!loggedIn) {
+        openLoginModal("continue_click");
+        return;
+      }
+    }
+
     submitLockRef.current = true;
     setIsSubmitting(true);
     if (!previewBlockedCode && !readUploadPreviewBlocked()) {
@@ -860,6 +906,19 @@ function UploadPageContent() {
         sessionId?: string;
       };
       if (!previewResponse.ok) {
+        if (
+          previewResponse.status === 401 &&
+          previewData.error === "login_required"
+        ) {
+          // Login expired (or was never there): ask again, keep the photos.
+          setUploadingImages(new Set());
+          submitLockRef.current = false;
+          setIsSubmitting(false);
+          setShowPreviewLoader(false);
+          void customerSession.refresh();
+          openLoginModal("login_required_response");
+          return;
+        }
         if (previewData.sessionId && typeof window !== "undefined") {
           persistLgSessionId(previewData.sessionId);
         }
@@ -1071,6 +1130,144 @@ function UploadPageContent() {
     router.replace(`/upload?mode=${bookFlow}`);
     void handleAddToCart();
   }, [bookFlow, handleAddToCart, images.length, isSubmitting, router, slotCount]);
+
+  const handleLoginFromModal = async () => {
+    if (!bookFlow || isRedirectingToLogin) return;
+    setIsRedirectingToLogin(true);
+    const draftImages = images.slice(0, slotCount);
+    let photosSaved = false;
+    try {
+      await saveUploadDraft({
+        bookFlow,
+        style: selectedStyleRef.current,
+        imageUrls: draftImages,
+        originalUrls: draftImages.map((_, index) => originalUrls.current.get(index)),
+        cropStates: draftImages.map((_, index) => cropStates.current.get(index)),
+      });
+      photosSaved = true;
+    } catch (error) {
+      // Still go to login; the customer will be asked to upload again.
+      reportError("Saving upload photos before login failed", error, {
+        area: "upload",
+      });
+    }
+    track(ANALYTICS_EVENTS.LOGIN_FOR_PREVIEW_LOGIN_CLICKED, {
+      book_flow: bookFlow,
+      photos_saved: photosSaved,
+    });
+    const returnUrl = new URL(window.location.href);
+    returnUrl.searchParams.delete("login");
+    const returnTo = `${returnUrl.pathname}${returnUrl.search}`;
+    window.location.assign(
+      `/api/account/login?returnTo=${encodeURIComponent(returnTo)}&locale=${locale}`,
+    );
+  };
+
+  const handleOrderWithoutPreviewFromModal = () => {
+    track(ANALYTICS_EVENTS.LOGIN_FOR_PREVIEW_WITHOUT_PREVIEW_CLICKED, {
+      book_flow: bookFlow ?? "unknown",
+    });
+    setShowLoginModal(false);
+    setLoginModalNotice(undefined);
+    const needsStylePick = !isColorfulFlow && !isPreviewSingleColorStyleEnabled();
+    if (needsStylePick) {
+      // Show the style picker + "add to cart without preview" button on the page.
+      setChosenWithoutPreview(true);
+      return;
+    }
+    void handleAddToCart();
+  };
+
+  const handleDismissLoginModal = () => {
+    track(ANALYTICS_EVENTS.LOGIN_FOR_PREVIEW_DISMISSED, {
+      book_flow: bookFlow ?? "unknown",
+    });
+    setShowLoginModal(false);
+    setLoginModalNotice(undefined);
+  };
+
+  // Coming back with the browser's back button restores the page from cache
+  // with the modal still "redirecting"; reset it.
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setIsRedirectingToLogin(false);
+    };
+    window.addEventListener("pageshow", handlePageShow);
+    return () => window.removeEventListener("pageshow", handlePageShow);
+  }, []);
+
+  // Back from Shopify login (?login=success|cancelled|failed|unavailable):
+  // bring back the saved photos, then continue to the preview if logged in.
+  useEffect(() => {
+    if (!loginForPreviewEnabled || !bookFlow || loginReturnHandledRef.current) {
+      return;
+    }
+    const loginParam = searchParams.get("login");
+    if (!loginParam) return;
+    loginReturnHandledRef.current = true;
+    const result: CustomerLoginResult =
+      loginParam === "success" ||
+      loginParam === "cancelled" ||
+      loginParam === "unavailable"
+        ? loginParam
+        : "failed";
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete("login");
+    router.replace(`${cleanUrl.pathname}${cleanUrl.search}`);
+
+    void (async () => {
+      let draft: Awaited<ReturnType<typeof takeUploadDraft>> = null;
+      try {
+        draft = await takeUploadDraft(bookFlow);
+      } catch (error) {
+        reportError("Restoring upload photos after login failed", error, {
+          area: "upload",
+        });
+      }
+      if (draft) {
+        setImages(draft.imageUrls);
+        originalUrls.current.clear();
+        cropStates.current.clear();
+        draft.originalUrls.forEach((url, index) => {
+          if (url) originalUrls.current.set(index, url);
+        });
+        draft.cropStates.forEach((state, index) => {
+          if (state) cropStates.current.set(index, state);
+        });
+        setSelectedStyle(draft.style as StyleType);
+        selectedStyleRef.current = draft.style as StyleType;
+      }
+      track(ANALYTICS_EVENTS.CUSTOMER_LOGIN_RETURNED, {
+        result,
+        book_flow: bookFlow,
+        photos_restored: Boolean(draft),
+      });
+
+      if (result === "success") {
+        const loggedIn = await customerSession.refresh();
+        if (loggedIn && draft && draft.imageUrls.length === slotCount) {
+          setAutoContinueAfterLogin(true);
+        } else if (!draft) {
+          setSubmitStatus({
+            type: "error",
+            message: t("loginForPreview.photosNotRestored"),
+          });
+        }
+        return;
+      }
+      if (draft) {
+        openLoginModal("login_not_completed", t("loginForPreview.loginNotCompleted"));
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per login return
+  }, [bookFlow, loginForPreviewEnabled, searchParams]);
+
+  useEffect(() => {
+    if (!autoContinueAfterLogin || images.length !== slotCount) return;
+    setAutoContinueAfterLogin(false);
+    void handleContinueToPreview();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once when photos are back
+  }, [autoContinueAfterLogin, images.length, slotCount]);
 
   useEffect(() => {
     if (!bookFlow) {
@@ -1421,6 +1618,17 @@ function UploadPageContent() {
           onChangeImage={isInCroppingFlow ? handleChangeImage : undefined}
           currentIndex={isInCroppingFlow ? currentCropIndex : undefined}
           totalImages={isInCroppingFlow ? pendingCropImages.length : undefined}
+        />
+      )}
+
+      {loginForPreviewEnabled && (
+        <LoginForPreviewModal
+          open={showLoginModal}
+          notice={loginModalNotice}
+          isRedirecting={isRedirectingToLogin}
+          onLogin={() => void handleLoginFromModal()}
+          onOrderWithoutPreview={handleOrderWithoutPreviewFromModal}
+          onDismiss={handleDismissLoginModal}
         />
       )}
 
