@@ -62,7 +62,7 @@ function allSlotIndexesForSession(session: PreviewSession): number[] {
   return session.slots.map((_, index) => index);
 }
 
-function appendSlotColorCandidate(
+export function appendSlotColorCandidate(
   slot: PreviewSession["slots"][number],
   candidate: PreviewCandidate,
   activateAsPreview = false,
@@ -131,7 +131,7 @@ function appendSlotColorCandidate(
  * so concurrent workers cannot bill Gemini twice for the same slot+style+source.
  * Returns null when another worker already owns the claim (caller must skip).
  */
-async function buildColorPreview(
+export async function buildColorPreview(
   sessionId: string,
   slotIndex: number,
   sourceUrl: string,

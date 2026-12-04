@@ -26,7 +26,10 @@ import { PreviewSlotAlternateVersions } from "@/components/preview-slot-alternat
 import { PreviewSlotGenerationError } from "@/components/preview-slot-generation-error";
 import { PreviewSlotProhibitedContent } from "@/components/preview-slot-prohibited-content";
 import { PreviewSlotFadeImage } from "@/components/preview-slot-fade-image";
-import { PreviewSlotRegenerateAction } from "@/components/preview-slot-regenerate-action";
+import {
+  PreviewSlotRegenerateAction,
+  PreviewSlotReplaceAction,
+} from "@/components/preview-slot-regenerate-action";
 import {
   PreviewBookLightbox,
   type PreviewBookLightboxSlide,
@@ -250,6 +253,26 @@ function slotBwHasProhibitedContent(
   return active?.error?.code === "prohibited_content";
 }
 
+/** True when this page's photo was refused by Gemini (replacing it is free). */
+function canReplaceBecauseProhibited(
+  session: PreviewSessionPublicView | null,
+  slotIndex: number,
+  colorStyle?: StyleType,
+): boolean {
+  const slot = session?.slots.find((item) => item.index === slotIndex);
+  if (!slot) {
+    return false;
+  }
+  if (slotBwHasProhibitedContent(slot)) {
+    return true;
+  }
+  return Boolean(
+    colorStyle &&
+      getColorCandidateForStyleFromPublicSlot(slot, colorStyle)?.error?.code ===
+        "prohibited_content",
+  );
+}
+
 function canReplacePreviewSlot(
   session: PreviewSessionPublicView | null,
   slotIndex: number,
@@ -258,20 +281,14 @@ function canReplacePreviewSlot(
   if (!session) {
     return false;
   }
-  const slot = session.slots.find((item) => item.index === slotIndex);
-  if (!slot) {
+  if (!session.slots.some((item) => item.index === slotIndex)) {
     return false;
   }
-  if (slotBwHasProhibitedContent(slot)) {
+  if (canReplaceBecauseProhibited(session, slotIndex, colorStyle)) {
     return true;
   }
-  if (colorStyle) {
-    const activeColor = getColorCandidateForStyleFromPublicSlot(slot, colorStyle);
-    if (activeColor?.error?.code === "prohibited_content") {
-      return true;
-    }
-  }
-  return false;
+  // Any page, while change credits remain.
+  return session.canReplace;
 }
 
 function stripThumbnailsReady(
@@ -500,6 +517,8 @@ export default function PreviewPage() {
     useState<CompareImageModal | null>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
   const replaceSlotRef = useRef<number | null>(null);
+  /** Side the customer was viewing when they clicked "Replace photo". */
+  const replaceSideRef = useRef<PreviewBookSide>("color");
   const replaceSourceUrlRef = useRef<string | null>(null);
   const [replaceCropImageUrl, setReplaceCropImageUrl] = useState<string | null>(
     null,
@@ -1537,6 +1556,7 @@ export default function PreviewPage() {
 
   const handleReplaceClick = (slotIndex: number) => {
     replaceSlotRef.current = slotIndex;
+    replaceSideRef.current = displayedBookSide;
     replaceInputRef.current?.click();
   };
 
@@ -1593,6 +1613,14 @@ export default function PreviewPage() {
     }
 
     dismissReplaceCropEditor();
+    const replaceSide = replaceSideRef.current;
+    const replaceReason = canReplaceBecauseProhibited(
+      session,
+      slotIndex,
+      activeColorStyle,
+    )
+      ? "prohibited_content"
+      : "user_choice";
     markSlotBusy(["bw", "color"], slotIndex);
     mutationInProgressRef.current = true;
     setIsSubmitting(true);
@@ -1605,6 +1633,8 @@ export default function PreviewPage() {
       const formData = new FormData();
       formData.append("slotIndex", String(slotIndex));
       formData.append("idempotencyKey", createIdempotencyKey());
+      formData.append("side", replaceSide);
+      formData.append("style", resolvePreviewColorStyle(activeColorStyle));
       formData.append("image", compressed);
       const response = await fetch(
         `/api/preview-session/${sessionId}/replace`,
@@ -1623,9 +1653,12 @@ export default function PreviewPage() {
       }
       const updatedSession = data.session as PreviewSessionPublicView;
       applySession(updatedSession);
-      if (bookSide === "bw") {
-        track(ANALYTICS_EVENTS.BOOKLET_IMAGE_REPLACED);
-      }
+      track(ANALYTICS_EVENTS.BOOKLET_IMAGE_REPLACED, {
+        side: replaceSide,
+        book_flow: updatedSession.bookFlow,
+        page: displayPosition(slotIndex, updatedSession.displayOrder),
+        reason: replaceReason,
+      });
       setFailedPreviewUrls((current) => {
         const next = new Set(current);
         const previousSlot = session?.slots.find((item) => item.index === slotIndex);
@@ -2673,6 +2706,23 @@ export default function PreviewPage() {
                                     }
                                     void handleRegenerateColor(slot.index);
                                   }}
+                                />
+                              ) : null}
+                              {showRegenerateAction &&
+                              canReplacePreviewSlot(
+                                session,
+                                slot.index,
+                                activeColorStyle,
+                              ) ? (
+                                <PreviewSlotReplaceAction
+                                  className="mt-1"
+                                  disabled={
+                                    isSubmitting ||
+                                    cropSaving ||
+                                    slot.inFlight ||
+                                    slot.colorInFlight
+                                  }
+                                  onClick={() => handleReplaceClick(slot.index)}
                                 />
                               ) : null}
                               </div>

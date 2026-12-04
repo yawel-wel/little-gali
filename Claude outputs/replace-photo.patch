@@ -1,0 +1,908 @@
+--- a/src/lib/feature-flags.ts
++++ b/src/lib/feature-flags.ts
+@@ -20,6 +20,15 @@
+ }
+ 
+ /**
++ * Preview: "Replace photo" under every generated image (upload one photo → crop →
++ * regenerate that page). Off by default; set NEXT_PUBLIC_PREVIEW_REPLACE_IMAGE=true
++ * to turn it on. When off, replacing stays limited to photos Gemini refused.
++ */
++export function isPreviewReplaceImageEnabled(): boolean {
++  return process.env.NEXT_PUBLIC_PREVIEW_REPLACE_IMAGE === "true";
++}
++
++/**
+  * Home page: the moving review-cards section (2nd section) replaces "book in use"
+  * and the Loox carousel further down. On by default; set
+  * NEXT_PUBLIC_HOME_REVIEWS_MARQUEE=false to go back.
+--- a/src/lib/analytics.ts
++++ b/src/lib/analytics.ts
+@@ -72,7 +72,16 @@
+   booklet_bw_preview_viewed: Record<string, never>;
+   booklet_color_preview_viewed: Record<string, never>;
+   booklet_style_selected: { style_name: string };
+-  booklet_image_replaced: Record<string, never>;
++  /**
++   * A page's photo was replaced (after the new images were generated).
++   * side = the side the customer was viewing; reason = refused photo vs. their choice.
++   */
++  booklet_image_replaced: {
++    side: BookletSide;
++    book_flow: string;
++    page: number;
++    reason: "prohibited_content" | "user_choice";
++  };
+   booklet_regenerated: { side: BookletSide };
+   booklet_original_compared: { side: BookletSide; page: number };
+   booklet_image_enlarged: {
+--- a/src/lib/LanguageContext.tsx
++++ b/src/lib/LanguageContext.tsx
+@@ -1311,6 +1311,7 @@
+   "preview.regenerate": "צרו גרסה חדשה",
+   "preview.regenerateShort": "צור מחדש",
+   "preview.replaceImage": "החליפו תמונה",
++  "preview.replaceImageShort": "החלף תמונה",
+   "preview.prohibitedContentLine1": "התמונה נחסמה על ידי המודל.",
+   "preview.prohibitedContentLine2": "יש להעלות תמונה אחרת במקום.",
+   "preview.prohibitedContentUpload": "העלה תמונה",
+@@ -2666,6 +2667,7 @@
+   "preview.regenerate": "Generate again",
+   "preview.regenerateShort": "Regenerate",
+   "preview.replaceImage": "Replace photo",
++  "preview.replaceImageShort": "Replace photo",
+   "preview.prohibitedContentLine1": "The photo was blocked by the model.",
+   "preview.prohibitedContentLine2": "Please upload a different photo instead.",
+   "preview.prohibitedContentUpload": "Upload photo",
+--- a/src/components/preview-slot-regenerate-action.tsx
++++ b/src/components/preview-slot-regenerate-action.tsx
+@@ -1,62 +1,35 @@
+ "use client";
+ 
+-import { RefreshCw } from "lucide-react";
++import { ImagePlus, RefreshCw } from "lucide-react";
++import { PreviewSlotTextAction } from "@/components/preview-slot-text-action";
+ import { useLanguage } from "@/lib/LanguageContext";
+-import { cn } from "@/lib/utils";
+ 
+-type PreviewSlotRegenerateActionProps = {
++type PreviewSlotActionProps = {
+   disabled?: boolean;
+   isLoading?: boolean;
+   onClick: () => void;
+   className?: string;
+ };
+ 
+-export function PreviewSlotRegenerateAction({
+-  disabled = false,
+-  isLoading = false,
+-  onClick,
+-  className,
+-}: PreviewSlotRegenerateActionProps) {
+-  const { t, locale } = useLanguage();
+-  const isRtl = locale === "he";
++export function PreviewSlotRegenerateAction(props: PreviewSlotActionProps) {
++  const { t } = useLanguage();
++  return (
++    <PreviewSlotTextAction
++      {...props}
++      label={t("preview.regenerateShort")}
++      icon={RefreshCw}
++      spinWhenLoading
++    />
++  );
++}
+ 
++export function PreviewSlotReplaceAction(props: PreviewSlotActionProps) {
++  const { t } = useLanguage();
+   return (
+-    <div
+-      dir="ltr"
+-      className={cn("flex w-full justify-center", className)}
+-    >
+-      <button
+-        type="button"
+-        disabled={disabled || isLoading}
+-        onClick={onClick}
+-        className="inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 font-body text-xs leading-relaxed text-medium-gray transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40"
+-      >
+-        {isRtl ? (
+-          <>
+-            <span dir="rtl">{t("preview.regenerateShort")}</span>
+-            <RefreshCw
+-              className={cn(
+-                "h-3.5 w-3.5 shrink-0",
+-                isLoading && "animate-spin",
+-              )}
+-              strokeWidth={2}
+-              aria-hidden
+-            />
+-          </>
+-        ) : (
+-          <>
+-            <span>{t("preview.regenerateShort")}</span>
+-            <RefreshCw
+-              className={cn(
+-                "h-3.5 w-3.5 shrink-0",
+-                isLoading && "animate-spin",
+-              )}
+-              strokeWidth={2}
+-              aria-hidden
+-            />
+-          </>
+-        )}
+-      </button>
+-    </div>
++    <PreviewSlotTextAction
++      {...props}
++      label={t("preview.replaceImageShort")}
++      icon={ImagePlus}
++    />
+   );
+ }
+--- a/src/app/preview/[sessionId]/page.tsx
++++ b/src/app/preview/[sessionId]/page.tsx
+@@ -26,7 +26,10 @@
+ import { PreviewSlotGenerationError } from "@/components/preview-slot-generation-error";
+ import { PreviewSlotProhibitedContent } from "@/components/preview-slot-prohibited-content";
+ import { PreviewSlotFadeImage } from "@/components/preview-slot-fade-image";
+-import { PreviewSlotRegenerateAction } from "@/components/preview-slot-regenerate-action";
++import {
++  PreviewSlotRegenerateAction,
++  PreviewSlotReplaceAction,
++} from "@/components/preview-slot-regenerate-action";
+ import {
+   PreviewBookLightbox,
+   type PreviewBookLightboxSlide,
+@@ -250,6 +253,26 @@
+   return active?.error?.code === "prohibited_content";
+ }
+ 
++/** True when this page's photo was refused by Gemini (replacing it is free). */
++function canReplaceBecauseProhibited(
++  session: PreviewSessionPublicView | null,
++  slotIndex: number,
++  colorStyle?: StyleType,
++): boolean {
++  const slot = session?.slots.find((item) => item.index === slotIndex);
++  if (!slot) {
++    return false;
++  }
++  if (slotBwHasProhibitedContent(slot)) {
++    return true;
++  }
++  return Boolean(
++    colorStyle &&
++      getColorCandidateForStyleFromPublicSlot(slot, colorStyle)?.error?.code ===
++        "prohibited_content",
++  );
++}
++
+ function canReplacePreviewSlot(
+   session: PreviewSessionPublicView | null,
+   slotIndex: number,
+@@ -258,20 +281,14 @@
+   if (!session) {
+     return false;
+   }
+-  const slot = session.slots.find((item) => item.index === slotIndex);
+-  if (!slot) {
++  if (!session.slots.some((item) => item.index === slotIndex)) {
+     return false;
+   }
+-  if (slotBwHasProhibitedContent(slot)) {
++  if (canReplaceBecauseProhibited(session, slotIndex, colorStyle)) {
+     return true;
+   }
+-  if (colorStyle) {
+-    const activeColor = getColorCandidateForStyleFromPublicSlot(slot, colorStyle);
+-    if (activeColor?.error?.code === "prohibited_content") {
+-      return true;
+-    }
+-  }
+-  return false;
++  // Any page, when "Replace photo" is on (NEXT_PUBLIC_PREVIEW_REPLACE_IMAGE) and credits remain.
++  return session.canReplace;
+ }
+ 
+ function stripThumbnailsReady(
+@@ -500,6 +517,8 @@
+     useState<CompareImageModal | null>(null);
+   const replaceInputRef = useRef<HTMLInputElement>(null);
+   const replaceSlotRef = useRef<number | null>(null);
++  /** Side the customer was viewing when they clicked "Replace photo". */
++  const replaceSideRef = useRef<PreviewBookSide>("color");
+   const replaceSourceUrlRef = useRef<string | null>(null);
+   const [replaceCropImageUrl, setReplaceCropImageUrl] = useState<string | null>(
+     null,
+@@ -1537,6 +1556,7 @@
+ 
+   const handleReplaceClick = (slotIndex: number) => {
+     replaceSlotRef.current = slotIndex;
++    replaceSideRef.current = displayedBookSide;
+     replaceInputRef.current?.click();
+   };
+ 
+@@ -1593,6 +1613,14 @@
+     }
+ 
+     dismissReplaceCropEditor();
++    const replaceSide = replaceSideRef.current;
++    const replaceReason = canReplaceBecauseProhibited(
++      session,
++      slotIndex,
++      activeColorStyle,
++    )
++      ? "prohibited_content"
++      : "user_choice";
+     markSlotBusy(["bw", "color"], slotIndex);
+     mutationInProgressRef.current = true;
+     setIsSubmitting(true);
+@@ -1605,6 +1633,8 @@
+       const formData = new FormData();
+       formData.append("slotIndex", String(slotIndex));
+       formData.append("idempotencyKey", createIdempotencyKey());
++      formData.append("side", replaceSide);
++      formData.append("style", resolvePreviewColorStyle(activeColorStyle));
+       formData.append("image", compressed);
+       const response = await fetch(
+         `/api/preview-session/${sessionId}/replace`,
+@@ -1623,9 +1653,12 @@
+       }
+       const updatedSession = data.session as PreviewSessionPublicView;
+       applySession(updatedSession);
+-      if (bookSide === "bw") {
+-        track(ANALYTICS_EVENTS.BOOKLET_IMAGE_REPLACED);
+-      }
++      track(ANALYTICS_EVENTS.BOOKLET_IMAGE_REPLACED, {
++        side: replaceSide,
++        book_flow: updatedSession.bookFlow,
++        page: displayPosition(slotIndex, updatedSession.displayOrder),
++        reason: replaceReason,
++      });
+       setFailedPreviewUrls((current) => {
+         const next = new Set(current);
+         const previousSlot = session?.slots.find((item) => item.index === slotIndex);
+@@ -2675,6 +2708,23 @@
+                                   }}
+                                 />
+                               ) : null}
++                              {showRegenerateAction &&
++                              canReplacePreviewSlot(
++                                session,
++                                slot.index,
++                                activeColorStyle,
++                              ) ? (
++                                <PreviewSlotReplaceAction
++                                  className="mt-1"
++                                  disabled={
++                                    isSubmitting ||
++                                    cropSaving ||
++                                    slot.inFlight ||
++                                    slot.colorInFlight
++                                  }
++                                  onClick={() => handleReplaceClick(slot.index)}
++                                />
++                              ) : null}
+                               </div>
+                             </div>
+                             {versionCandidates.length > 1 ? (
+--- a/src/lib/preview-session/generation-runner.ts
++++ b/src/lib/preview-session/generation-runner.ts
+@@ -50,7 +50,7 @@
+   );
+ }
+ 
+-async function buildCandidate(
++export async function buildCandidate(
+   sessionId: string,
+   slotIndex: number,
+   sourceUrl: string,
+--- a/src/lib/preview-session/cloudinary-paths.ts
++++ b/src/lib/preview-session/cloudinary-paths.ts
+@@ -35,6 +35,20 @@
+   )}_original`;
+ }
+ 
++/**
++ * Storage key for a slot's photo at a given input version. Version 1 is the
++ * first upload; replacements get their own key because stored images are cached
++ * as immutable, so overwriting a key could keep showing the old photo.
++ */
++export function versionedInputPublicId(
++  sessionId: string,
++  slotIndex: number,
++  inputVersion: number,
++): string {
++  const base = inputPublicId(sessionId, slotIndex);
++  return inputVersion <= 1 ? base : `${base}_v${inputVersion}`;
++}
++
+ export function replacedInputPublicId(
+   sessionId: string,
+   slotIndex: number,
+@@ -136,7 +150,7 @@
+     slot.nextBwVersion ??
+     Math.max(
+       0,
+-      ...slot.candidates
++      ...[...slot.candidates, ...(slot.replacedCandidates ?? [])]
+         .filter((candidate) => candidate.kind === "bw")
+         .map((candidate) => candidate.version ?? 0),
+     ) + 1
+@@ -159,7 +173,13 @@
+     slot.colorPreview?.kind === "color" && slot.colorPreview.style === style
+       ? [slot.colorPreview]
+       : [];
+-  const versions = [...colorCandidates, ...fromPreview].map(
++  // Images from replaced photos still own their keys (cached as immutable), so
++  // new versions must count past them.
++  const replaced =
++    slot.replacedCandidates?.filter(
++      (candidate) => candidate.kind === "color" && candidate.style === style,
++    ) ?? [];
++  const versions = [...colorCandidates, ...fromPreview, ...replaced].map(
+     (candidate) => candidate.version ?? 0,
+   );
+   return Math.max(0, ...versions, 0) + 1;
+--- a/src/lib/preview-session/color-generation-runner.ts
++++ b/src/lib/preview-session/color-generation-runner.ts
+@@ -62,7 +62,7 @@
+   return session.slots.map((_, index) => index);
+ }
+ 
+-function appendSlotColorCandidate(
++export function appendSlotColorCandidate(
+   slot: PreviewSession["slots"][number],
+   candidate: PreviewCandidate,
+   activateAsPreview = false,
+@@ -131,7 +131,7 @@
+  * so concurrent workers cannot bill Gemini twice for the same slot+style+source.
+  * Returns null when another worker already owns the claim (caller must skip).
+  */
+-async function buildColorPreview(
++export async function buildColorPreview(
+   sessionId: string,
+   slotIndex: number,
+   sourceUrl: string,
+--- a/src/lib/preview-session/store.ts
++++ b/src/lib/preview-session/store.ts
+@@ -12,6 +12,7 @@
+   urlsInDisplayOrder,
+ } from "./display-order";
+ import { isPreviewLimitsBypassed } from "./preview-limits-bypass";
++import { isPreviewReplaceImageEnabled } from "@/lib/feature-flags";
+ import type {
+   PreviewGenerationStatus,
+   PreviewSession,
+@@ -266,7 +267,12 @@
+       noBwInFlight &&
+       hasCredits &&
+       session.slots.some(slotHasSuccessfulBw),
+-    canReplace: false,
++    // Per-slot rules (busy slot, prohibited photo) are checked by the replace route.
++    canReplace:
++      isPreviewReplaceImageEnabled() &&
++      inColorPhase &&
++      session.phase !== "cart_added" &&
++      hasCredits,
+     canApproveBw:
+       inBwReview &&
+       noBwInFlight &&
+--- a/src/lib/preview-session/types.ts
++++ b/src/lib/preview-session/types.ts
+@@ -55,6 +55,13 @@
+   colorCandidates?: PreviewCandidate[];
+   colorPreview?: PreviewCandidate;
+   colorInFlight?: boolean;
++  /** Photos the customer replaced on this page (oldest first). Kept for data, never shown. */
++  replacedOriginalUrls?: string[];
++  /**
++   * B&W and color images made from replaced photos. Kept for data and so new
++   * versions never reuse their storage keys; never shown or sent to the cart.
++   */
++  replacedCandidates?: PreviewCandidate[];
+ }
+ 
+ export type FrozenStyleStripThumbnail = {
+--- a/src/app/api/preview-session/[sessionId]/replace/route.ts
++++ b/src/app/api/preview-session/[sessionId]/replace/route.ts
+@@ -26,6 +26,15 @@
+ import { logPreviewApiOperation } from "@/lib/preview-session/generation-log";
+ import { runSlotGeneration } from "@/lib/preview-session/generation-runner";
+ import { savePreviewSession, toPublicView } from "@/lib/preview-session/store";
++import type { StyleType } from "@/components/style-selector";
++import { isPreviewReplaceImageEnabled } from "@/lib/feature-flags";
++import { parseBookFlow } from "@/lib/preview-session/book-flow";
++import {
++  getDefaultColorStyle,
++  getPreviewColorStyles,
++} from "@/lib/preview-session/color-by-style";
++import { replaceSlotPhotoAndGenerate } from "@/lib/preview-session/replace-slot";
++import type { PreviewSession } from "@/lib/preview-session/types";
+ 
+ export const runtime = "nodejs";
+ export const maxDuration = 120;
+@@ -48,6 +57,8 @@
+   let originalUrl: string | undefined;
+   let replacementFile: File | undefined;
+   let idempotencyKey: string | undefined;
++  let requestedSide: string | undefined;
++  let requestedStyle: string | undefined;
+ 
+   if (contentType.includes("multipart/form-data")) {
+     const formData = await request.formData();
+@@ -59,6 +70,10 @@
+     const idempotencyValue = formData.get("idempotencyKey");
+     idempotencyKey =
+       typeof idempotencyValue === "string" ? idempotencyValue : undefined;
++    const sideValue = formData.get("side");
++    requestedSide = typeof sideValue === "string" ? sideValue : undefined;
++    const styleValue = formData.get("style");
++    requestedStyle = typeof styleValue === "string" ? styleValue : undefined;
+   } else {
+     const body = (await request.json()) as {
+       slotIndex?: number;
+@@ -73,6 +88,7 @@
+   const maxSlotIndex = Math.max(0, auth.session.slots.length - 1);
+   if (
+     typeof slotIndex !== "number" ||
++    !Number.isInteger(slotIndex) ||
+     slotIndex < 0 ||
+     slotIndex > maxSlotIndex ||
+     (!originalUrl && !replacementFile) ||
+@@ -97,6 +113,18 @@
+     return NextResponse.json({ session: cached });
+   }
+ 
++  if (isPreviewReplaceImageEnabled()) {
++    return replaceAnySlot({
++      session: auth.session,
++      slotIndex,
++      replacementFile,
++      idempotencyKey,
++      requestedSide,
++      requestedStyle,
++    });
++  }
++
++  // Flag off: replacing is only for photos Gemini refused, and only the B&W side.
+   const session = auth.session;
+   const fixingProhibited = slotHasProhibitedContentForReplace(
+     session,
+@@ -217,6 +245,152 @@
+       { durationMs, errorMessage },
+     );
+     Sentry.captureException(error, {
++      tags: { sessionId, slot: slotTag, event: "image_replacement_failed" },
++      extra: { sessionId, slot: slotTag, durationMs },
++    });
++    Sentry.metrics.count("image_replacement_failed", 1, {
++      attributes: { sessionId, slot: slotTag },
++    });
++    throw error;
++  }
++}
++
++/**
++ * "Replace photo" on any generated page (NEXT_PUBLIC_PREVIEW_REPLACE_IMAGE=true).
++ * Generates color, plus B&W when this page's B&W was already made (classic).
++ * Takes one change credit unless the old photo was refused by Gemini, and not
++ * when the side the customer was viewing failed with a free (retryable) error.
++ */
++async function replaceAnySlot(input: {
++  session: PreviewSession;
++  slotIndex: number;
++  replacementFile: File | undefined;
++  idempotencyKey: string;
++  requestedSide?: string;
++  requestedStyle?: string;
++}) {
++  const { session, slotIndex, replacementFile, idempotencyKey } = input;
++  const sessionId = session.id;
++
++  if (!replacementFile) {
++    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
++  }
++
++  const isColorful = parseBookFlow(session.bookFlow) === "colorful";
++  if (
++    session.phase === "cart_added" ||
++    (!isColorful && session.phase === "bw_review")
++  ) {
++    return NextResponse.json(
++      { error: "Replacing photos is not available right now" },
++      { status: 409 },
++    );
++  }
++
++  const allowedStyles: StyleType[] = [...getPreviewColorStyles()];
++  const style = allowedStyles.includes(input.requestedStyle as StyleType)
++    ? (input.requestedStyle as StyleType)
++    : allowedStyles.includes(session.selectedColorStyle as StyleType)
++      ? (session.selectedColorStyle as StyleType)
++      : getDefaultColorStyle();
++
++  const slot = session.slots[slotIndex];
++  if (!slot || slot.inFlight || slot.colorInFlight) {
++    return NextResponse.json({ error: "Slot is busy" }, { status: 409 });
++  }
++
++  const fixingProhibited = slotHasProhibitedContentForReplace(
++    session,
++    slotIndex,
++    style,
++  );
++  if (!fixingProhibited && !hasChangeCredits(session)) {
++    return NextResponse.json(
++      { error: "No change credits remaining" },
++      { status: 403 },
++    );
++  }
++
++  Sentry.setUser({ id: sessionId });
++  Sentry.setTag("sessionId", sessionId);
++  const slotTag = String(slotIndex);
++  const startedAt = Date.now();
++  const requestedSide = input.requestedSide === "bw" ? "bw" : "color";
++  Sentry.metrics.count("image_replacement_started", 1, {
++    attributes: { sessionId, slot: slotTag },
++  });
++  logPreviewApiOperation("image_replacement", "started", {
++    sessionId,
++    slot: slotIndex,
++    trigger: "replace",
++    side: requestedSide,
++    style,
++  });
++
++  try {
++    const result = await replaceSlotPhotoAndGenerate({
++      session,
++      slotIndex,
++      file: replacementFile,
++      style,
++      idempotencyKey,
++    });
++    const updated = result.session;
++
++    // Credit follows the side the customer was looking at.
++    const targetCandidate =
++      requestedSide === "bw" && result.sides.bw
++        ? result.bwCandidate
++        : result.colorCandidate;
++    if (!fixingProhibited) {
++      consumeChangeCreditForResult(updated, targetCandidate?.error);
++      await savePreviewSession(updated);
++    }
++
++    const activeSlot = updated.slots[slotIndex];
++    if (targetCandidate?.previewUrl) {
++      logPreviewImageReplaced({
++        sessionId,
++        slot: slotIndex,
++        inputVersion: activeSlot?.inputVersion,
++        candidateId: targetCandidate.id,
++      });
++    }
++    const view = toPublicView(updated);
++    await writeIdempotentResponse(sessionId, idempotencyKey, view);
++
++    const durationMs = Date.now() - startedAt;
++    logPreviewApiOperation(
++      "image_replacement",
++      "completed",
++      { sessionId, slot: slotIndex, trigger: "replace", side: requestedSide, style },
++      {
++        durationMs,
++        generatedBw: result.sides.bw,
++        generatedColor: result.sides.color,
++        fixingProhibited,
++        generationSucceeded: Boolean(targetCandidate?.previewUrl),
++        errorCode: targetCandidate?.error?.code,
++      },
++    );
++    Sentry.metrics.count("image_replacement_completed", 1, {
++      attributes: { sessionId, slot: slotTag },
++    });
++    Sentry.metrics.distribution("image_replacement_duration_ms", durationMs, {
++      attributes: { sessionId },
++    });
++
++    return NextResponse.json({ session: view });
++  } catch (error) {
++    const durationMs = Date.now() - startedAt;
++    const errorMessage = error instanceof Error ? error.message : String(error);
++    logPreviewApiOperation(
++      "image_replacement",
++      "failed",
++      { sessionId, slot: slotIndex, trigger: "replace", side: requestedSide, style },
++      { durationMs, errorMessage },
++    );
++    Sentry.captureException(error, {
+       tags: { sessionId, slot: slotTag, event: "image_replacement_failed" },
+       extra: { sessionId, slot: slotTag, durationMs },
+     });
+--- /dev/null
++++ b/src/lib/preview-session/replace-slot.ts
+@@ -0,0 +1,226 @@
++import type { StyleType } from "@/components/style-selector";
++import { analyticsContextFromSession } from "@/lib/analytics-context";
++import { trackGenerationStepDuration } from "@/lib/analytics-server";
++import { parseBookFlow } from "./book-flow";
++import { uploadFileToCloudinaryPublicId } from "./cloudinary";
++import {
++  nextBwVersion,
++  nextColorVersionForStyle,
++  versionedInputPublicId,
++} from "./cloudinary-paths";
++import {
++  appendSlotColorCandidate,
++  buildColorPreview,
++} from "./color-generation-runner";
++import { buildCandidate } from "./generation-runner";
++import { loadPreviewSession, savePreviewSession } from "./store";
++import type { PreviewCandidate, PreviewSession, PreviewSlot } from "./types";
++
++export type ReplaceSlotSides = { bw: boolean; color: boolean };
++
++export type ReplaceSlotResult = {
++  session: PreviewSession;
++  sides: ReplaceSlotSides;
++  bwCandidate?: PreviewCandidate;
++  colorCandidate?: PreviewCandidate;
++};
++
++/**
++ * Which sides a replaced photo is generated for:
++ * - colorful book: color only (there is no B&W side);
++ * - classic book, B&W already made for this page: both sides;
++ * - classic book, B&W not started yet: color only. The new photo becomes the
++ *   slot's original, so the B&W run later uses it.
++ */
++export function resolveReplaceSides(
++  session: PreviewSession,
++  slotIndex: number,
++): ReplaceSlotSides {
++  if (parseBookFlow(session.bookFlow) === "colorful") {
++    return { bw: false, color: true };
++  }
++  const slot = session.slots[slotIndex];
++  const bwStarted = Boolean(
++    slot?.candidates.some((candidate) => candidate.kind === "bw"),
++  );
++  return { bw: bwStarted, color: true };
++}
++
++function slotCandidateIds(slot: PreviewSlot): Set<string> {
++  const ids = new Set<string>();
++  for (const candidate of slot.candidates) ids.add(candidate.id);
++  for (const candidate of slot.colorCandidates ?? []) ids.add(candidate.id);
++  if (slot.colorPreview) ids.add(slot.colorPreview.id);
++  return ids;
++}
++
++/**
++ * Moves the images made from the replaced photo out of the slot. They stay in
++ * `replacedCandidates` (data, and so their storage keys are never reused) but
++ * are no longer shown, selectable or sent to the cart.
++ */
++function archiveReplacedCandidates(slot: PreviewSlot, ids: Set<string>): void {
++  const archived: PreviewCandidate[] = [];
++  const seen = new Set<string>();
++  const take = (candidate: PreviewCandidate) => {
++    if (ids.has(candidate.id) && !seen.has(candidate.id)) {
++      seen.add(candidate.id);
++      archived.push(candidate);
++    }
++  };
++  slot.candidates.forEach(take);
++  (slot.colorCandidates ?? []).forEach(take);
++  if (slot.colorPreview) take(slot.colorPreview);
++  if (archived.length === 0) {
++    return;
++  }
++
++  slot.replacedCandidates = [...(slot.replacedCandidates ?? []), ...archived];
++  slot.candidates = slot.candidates.filter((candidate) => !ids.has(candidate.id));
++  if (slot.activeCandidateId && ids.has(slot.activeCandidateId)) {
++    slot.activeCandidateId = undefined;
++  }
++  slot.colorCandidates = (slot.colorCandidates ?? []).filter(
++    (candidate) => !ids.has(candidate.id),
++  );
++  if (slot.colorPreview && ids.has(slot.colorPreview.id)) {
++    slot.colorPreview = undefined;
++  }
++}
++
++/**
++ * Replaces one page's photo with an already-cropped upload and generates the
++ * new images (see resolveReplaceSides). The old images stay visible until the
++ * new ones are saved, so the page never falls back to the full-page loader.
++ * Paid: one Gemini call per generated side. Credits are handled by the caller.
++ */
++export async function replaceSlotPhotoAndGenerate(input: {
++  session: PreviewSession;
++  slotIndex: number;
++  file: File;
++  style: StyleType;
++  idempotencyKey: string;
++}): Promise<ReplaceSlotResult> {
++  const { session, slotIndex, file, style, idempotencyKey } = input;
++  const slot = session.slots[slotIndex];
++  if (!slot) {
++    throw new Error("Invalid slot index");
++  }
++
++  const sides = resolveReplaceSides(session, slotIndex);
++  const replacedIds = slotCandidateIds(slot);
++  const previous = {
++    originalUrl: slot.originalUrl,
++    originalPublicId: slot.originalPublicId,
++    inputVersion: slot.inputVersion,
++    replacedOriginalUrls: slot.replacedOriginalUrls,
++  };
++
++  const nextInputVersion = (slot.inputVersion ?? 1) + 1;
++  const upload = await uploadFileToCloudinaryPublicId(
++    file,
++    versionedInputPublicId(session.id, slotIndex, nextInputVersion),
++  );
++
++  if (slot.originalUrl) {
++    slot.replacedOriginalUrls = [
++      ...(slot.replacedOriginalUrls ?? []),
++      slot.originalUrl,
++    ];
++  }
++  slot.originalUrl = upload.secureUrl;
++  slot.originalPublicId = upload.publicId;
++  slot.inputVersion = nextInputVersion;
++  slot.pendingIdempotencyKey = idempotencyKey;
++  if (sides.bw) {
++    slot.inFlight = true;
++  }
++  slot.colorInFlight = true;
++  const bwVersion = nextBwVersion(slot);
++  const colorVersion = nextColorVersionForStyle(slot, style);
++  await savePreviewSession(session);
++
++  const startedAt = Date.now();
++  try {
++    const [bwCandidate, colorCandidate] = await Promise.all([
++      sides.bw
++        ? buildCandidate(
++            session.id,
++            slotIndex,
++            upload.secureUrl,
++            bwVersion,
++            "replace",
++          )
++        : Promise.resolve(undefined),
++      buildColorPreview(
++        session.id,
++        slotIndex,
++        upload.secureUrl,
++        style,
++        colorVersion,
++        "replace",
++      ),
++    ]);
++
++    // Other requests may have saved in the meantime (e.g. B&W started).
++    const latest = await loadPreviewSession(session.id);
++    const latestSlot = latest?.slots[slotIndex];
++    if (!latest || !latestSlot) {
++      throw new Error("Preview session not found after replace");
++    }
++
++    archiveReplacedCandidates(latestSlot, replacedIds);
++    if (bwCandidate) {
++      latestSlot.candidates.push(bwCandidate);
++      latestSlot.activeCandidateId = bwCandidate.id;
++      latestSlot.nextBwVersion = bwVersion + 1;
++    }
++    if (sides.bw) {
++      latestSlot.inFlight = false;
++    }
++    if (colorCandidate) {
++      appendSlotColorCandidate(latestSlot, colorCandidate, true);
++    }
++    latestSlot.colorInFlight = false;
++    latestSlot.pendingIdempotencyKey = undefined;
++
++    const results = [bwCandidate, colorCandidate].filter(
++      (candidate): candidate is PreviewCandidate => Boolean(candidate),
++    );
++    trackGenerationStepDuration({
++      generation_type: "booklet_regen",
++      startedAt,
++      results,
++      context: analyticsContextFromSession(latest),
++    });
++
++    await savePreviewSession(latest);
++    return {
++      session: latest,
++      sides,
++      bwCandidate,
++      colorCandidate: colorCandidate ?? undefined,
++    };
++  } catch (error) {
++    // Infra failure (storage, Redis). Gemini refusals/errors come back as
++    // candidates with `error` and do not land here. Put the old photo back so
++    // the page keeps matching its images.
++    const latest = await loadPreviewSession(session.id);
++    const latestSlot = latest?.slots[slotIndex];
++    if (latest && latestSlot) {
++      if (latestSlot.originalUrl === upload.secureUrl) {
++        latestSlot.originalUrl = previous.originalUrl;
++        latestSlot.originalPublicId = previous.originalPublicId;
++        latestSlot.inputVersion = previous.inputVersion;
++        latestSlot.replacedOriginalUrls = previous.replacedOriginalUrls;
++      }
++      if (sides.bw) {
++        latestSlot.inFlight = false;
++      }
++      latestSlot.colorInFlight = false;
++      latestSlot.pendingIdempotencyKey = undefined;
++      await savePreviewSession(latest);
++    }
++    throw error;
++  }
++}
+--- /dev/null
++++ b/src/components/preview-slot-text-action.tsx
+@@ -0,0 +1,51 @@
++"use client";
++
++import type { LucideIcon } from "lucide-react";
++import { useLanguage } from "@/lib/LanguageContext";
++import { cn } from "@/lib/utils";
++
++type PreviewSlotTextActionProps = {
++  label: string;
++  icon: LucideIcon;
++  disabled?: boolean;
++  isLoading?: boolean;
++  /** Spin the icon while loading (for refresh-style icons). */
++  spinWhenLoading?: boolean;
++  onClick: () => void;
++  className?: string;
++};
++
++/** Small text + icon link under a preview image (Regenerate, Replace photo). */
++export function PreviewSlotTextAction({
++  label,
++  icon: Icon,
++  disabled = false,
++  isLoading = false,
++  spinWhenLoading = false,
++  onClick,
++  className,
++}: PreviewSlotTextActionProps) {
++  const { locale } = useLanguage();
++  const isRtl = locale === "he";
++
++  return (
++    <div dir="ltr" className={cn("flex w-full justify-center", className)}>
++      <button
++        type="button"
++        disabled={disabled || isLoading}
++        onClick={onClick}
++        className="inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 font-body text-xs leading-relaxed text-medium-gray transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40"
++      >
++        <span dir={isRtl ? "rtl" : "ltr"}>{label}</span>
++        <Icon
++          className={cn(
++            "h-3.5 w-3.5 shrink-0",
++            spinWhenLoading && isLoading && "animate-spin",
++          )}
++          strokeWidth={2}
++          aria-hidden
++        />
++      </button>
++    </div>
++  );
++}

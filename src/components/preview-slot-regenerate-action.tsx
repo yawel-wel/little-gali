@@ -1,62 +1,35 @@
 "use client";
 
-import { RefreshCw } from "lucide-react";
+import { ImagePlus, RefreshCw } from "lucide-react";
+import { PreviewSlotTextAction } from "@/components/preview-slot-text-action";
 import { useLanguage } from "@/lib/LanguageContext";
-import { cn } from "@/lib/utils";
 
-type PreviewSlotRegenerateActionProps = {
+type PreviewSlotActionProps = {
   disabled?: boolean;
   isLoading?: boolean;
   onClick: () => void;
   className?: string;
 };
 
-export function PreviewSlotRegenerateAction({
-  disabled = false,
-  isLoading = false,
-  onClick,
-  className,
-}: PreviewSlotRegenerateActionProps) {
-  const { t, locale } = useLanguage();
-  const isRtl = locale === "he";
-
+export function PreviewSlotRegenerateAction(props: PreviewSlotActionProps) {
+  const { t } = useLanguage();
   return (
-    <div
-      dir="ltr"
-      className={cn("flex w-full justify-center", className)}
-    >
-      <button
-        type="button"
-        disabled={disabled || isLoading}
-        onClick={onClick}
-        className="inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 font-body text-xs leading-relaxed text-medium-gray transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        {isRtl ? (
-          <>
-            <span dir="rtl">{t("preview.regenerateShort")}</span>
-            <RefreshCw
-              className={cn(
-                "h-3.5 w-3.5 shrink-0",
-                isLoading && "animate-spin",
-              )}
-              strokeWidth={2}
-              aria-hidden
-            />
-          </>
-        ) : (
-          <>
-            <span>{t("preview.regenerateShort")}</span>
-            <RefreshCw
-              className={cn(
-                "h-3.5 w-3.5 shrink-0",
-                isLoading && "animate-spin",
-              )}
-              strokeWidth={2}
-              aria-hidden
-            />
-          </>
-        )}
-      </button>
-    </div>
+    <PreviewSlotTextAction
+      {...props}
+      label={t("preview.regenerateShort")}
+      icon={RefreshCw}
+      spinWhenLoading
+    />
+  );
+}
+
+export function PreviewSlotReplaceAction(props: PreviewSlotActionProps) {
+  const { t } = useLanguage();
+  return (
+    <PreviewSlotTextAction
+      {...props}
+      label={t("preview.replaceImageShort")}
+      icon={ImagePlus}
+    />
   );
 }

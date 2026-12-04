@@ -35,6 +35,20 @@ export function inputPublicId(sessionId: string, slotIndex: number): string {
   )}_original`;
 }
 
+/**
+ * Storage key for a slot's photo at a given input version. Version 1 is the
+ * first upload; replacements get their own key because stored images are cached
+ * as immutable, so overwriting a key could keep showing the old photo.
+ */
+export function versionedInputPublicId(
+  sessionId: string,
+  slotIndex: number,
+  inputVersion: number,
+): string {
+  const base = inputPublicId(sessionId, slotIndex);
+  return inputVersion <= 1 ? base : `${base}_v${inputVersion}`;
+}
+
 export function replacedInputPublicId(
   sessionId: string,
   slotIndex: number,
@@ -136,7 +150,7 @@ export function nextBwVersion(slot: PreviewSession["slots"][number]): number {
     slot.nextBwVersion ??
     Math.max(
       0,
-      ...slot.candidates
+      ...[...slot.candidates, ...(slot.replacedCandidates ?? [])]
         .filter((candidate) => candidate.kind === "bw")
         .map((candidate) => candidate.version ?? 0),
     ) + 1
@@ -159,7 +173,13 @@ export function nextColorVersionForStyle(
     slot.colorPreview?.kind === "color" && slot.colorPreview.style === style
       ? [slot.colorPreview]
       : [];
-  const versions = [...colorCandidates, ...fromPreview].map(
+  // Images from replaced photos still own their keys (cached as immutable), so
+  // new versions must count past them.
+  const replaced =
+    slot.replacedCandidates?.filter(
+      (candidate) => candidate.kind === "color" && candidate.style === style,
+    ) ?? [];
+  const versions = [...colorCandidates, ...fromPreview, ...replaced].map(
     (candidate) => candidate.version ?? 0,
   );
   return Math.max(0, ...versions, 0) + 1;

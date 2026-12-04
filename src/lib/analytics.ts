@@ -72,7 +72,16 @@ export type EventProperties = {
   booklet_bw_preview_viewed: Record<string, never>;
   booklet_color_preview_viewed: Record<string, never>;
   booklet_style_selected: { style_name: string };
-  booklet_image_replaced: Record<string, never>;
+  /**
+   * A page's photo was replaced (after the new images were generated).
+   * side = the side the customer was viewing; reason = refused photo vs. their choice.
+   */
+  booklet_image_replaced: {
+    side: BookletSide;
+    book_flow: string;
+    page: number;
+    reason: "prohibited_content" | "user_choice";
+  };
   booklet_regenerated: { side: BookletSide };
   booklet_original_compared: { side: BookletSide; page: number };
   booklet_image_enlarged: {

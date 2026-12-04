@@ -266,7 +266,11 @@ export function toPublicView(session: PreviewSession): PreviewSessionPublicView 
       noBwInFlight &&
       hasCredits &&
       session.slots.some(slotHasSuccessfulBw),
-    canReplace: false,
+    // Per-slot rules (busy slot, prohibited photo) are checked by the replace route.
+    canReplace:
+      inColorPhase &&
+      session.phase !== "cart_added" &&
+      hasCredits,
     canApproveBw:
       inBwReview &&
       noBwInFlight &&

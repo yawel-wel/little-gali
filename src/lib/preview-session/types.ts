@@ -55,6 +55,13 @@ export interface PreviewSlot {
   colorCandidates?: PreviewCandidate[];
   colorPreview?: PreviewCandidate;
   colorInFlight?: boolean;
+  /** Photos the customer replaced on this page (oldest first). Kept for data, never shown. */
+  replacedOriginalUrls?: string[];
+  /**
+   * B&W and color images made from replaced photos. Kept for data and so new
+   * versions never reuse their storage keys; never shown or sent to the cart.
+   */
+  replacedCandidates?: PreviewCandidate[];
 }
 
 export type FrozenStyleStripThumbnail = {

@@ -50,7 +50,7 @@ function getSuccessfulBwForSource(
   );
 }
 
-async function buildCandidate(
+export async function buildCandidate(
   sessionId: string,
   slotIndex: number,
   sourceUrl: string,
